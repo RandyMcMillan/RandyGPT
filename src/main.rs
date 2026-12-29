@@ -1,28 +1,15 @@
-mod checkpoint;
-mod config;
-mod forward;
-mod hf;
-mod metal;
-mod model;
-mod ops;
-mod optimizer;
-mod rng;
-mod serve;
-mod tokenizer;
-mod train;
-
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::path::Path;
 
-use checkpoint::{load_checkpoint, load_checkpoint_cpu, load_checkpoint_v2, load_checkpoint_v3};
-use config::*;
-use metal::METAL_DEVICE;
-use model::{CandleModel, GPTModel};
-use optimizer::GpuAdamState;
-use rng::Rng;
-use tokenizer::Tokenizer;
-use train::{estimate_loss, generate, /*generate_cpu, */generate_cpu_streaming, train, train_candle};
+use randygpt::checkpoint::{load_checkpoint, load_checkpoint_cpu, load_checkpoint_v2, load_checkpoint_v3};
+use randygpt::config::*;
+use randygpt::metal::METAL_DEVICE;
+use randygpt::model::{CandleModel, GPTModel};
+use randygpt::optimizer::GpuAdamState;
+use randygpt::rng::Rng;
+use randygpt::tokenizer::Tokenizer;
+use randygpt::train::{estimate_loss, generate, /*generate_cpu, */generate_cpu_streaming, train, train_candle};
 
 fn load_training_data(path: &str) -> std::io::Result<String> {
     let file = File::open(path)?;
@@ -43,7 +30,7 @@ fn load_training_data(path: &str) -> std::io::Result<String> {
 /// - boundaries are sparse enough that <1% of windows are excluded
 ///   (avoids building a 200-300MB Vec that is essentially [0..N])
 fn build_valid_starts(data: &[usize]) -> Vec<usize> {
-    use crate::config::BLOCK_SIZE;
+    use randygpt::config::BLOCK_SIZE;
     if data.len() <= BLOCK_SIZE + 1 {
         return Vec::new();
     }
@@ -393,7 +380,7 @@ fn main() -> std::io::Result<()> {
             generate_prompts.iter().map(|s| s.as_str()).collect()
         };
         println!("=== HuggingFace Model Mode ===");
-        hf::generate(repo_id, &hf_prompts, gen_max_tokens, gen_temperature, gen_top_k, &mut rng)?;
+        randygpt::hf::generate(repo_id, &hf_prompts, gen_max_tokens, gen_temperature, gen_top_k, &mut rng)?;
         return Ok(());
     }
 
@@ -531,7 +518,7 @@ fn main() -> std::io::Result<()> {
         let model_name = format!("randygpt-{}L-{}H-{}D", N_LAYER, N_HEAD, N_EMBD);
         debug!("Starting HTTP server at {} for model: {}", addr, model_name);
 
-        serve::run_server(&addr, &model, &tokenizer, &model_name, api_key.as_deref());
+        randygpt::serve::run_server(&addr, &model, &tokenizer, &model_name, api_key.as_deref());
         return Ok(());
     }
 
@@ -675,7 +662,7 @@ fn main() -> std::io::Result<()> {
     debug!("Built {} valid validation start positions.", val_valid_starts.len());
     if !valid_starts.is_empty() {
         let pct = 100.0 * valid_starts.len() as f64
-            / data.len().saturating_sub(crate::config::BLOCK_SIZE + 1) as f64;
+            / data.len().saturating_sub(randygpt::config::BLOCK_SIZE + 1) as f64;
         println!("Doc-boundary sampling: {} valid train windows ({:.1}% of total)",
             valid_starts.len(), pct);
         debug!("Document-boundary sampling: {} valid train windows ({:.1}% of total).", valid_starts.len(), pct);
