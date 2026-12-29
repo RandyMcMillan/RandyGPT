@@ -28,13 +28,17 @@ through v0.9.7. Docs often run ahead of the crate version — trust the code.
 
 ## Repository layout
 
-- `src/` — the entire Rust application (single binary crate, no lib target):
-  - `main.rs` — CLI argument parsing and dispatch between train / generate / serve.
+- `src/` — one library crate + thin CLI binary (`src/lib.rs`, `src/main.rs`;
+  same package, so `randygpt::` paths are used throughout the binary):
+  - `main.rs` — CLI argument parsing and dispatch between train / generate / serve / HF model.
+  - `lib.rs` — `pub mod` declarations for all modules below.
   - `config.rs` — **compile-time** model presets (see below) and all
     hyperparameters (`BLOCK_SIZE`, batch size, LR, dropout, early stopping).
   - `model.rs` — `GPTModel` (CPU weight structs) and `CandleModel` (GPU vars).
   - `forward.rs` — forward pass: per-token CPU path with KV cache, and the
     batched Candle/Metal path. Contains the only unit test.
+  - `hf.rs` — `--model <hub-repo>` inference: Hub download, architecture
+    dispatch (Qwen3/Qwen2/Llama/Mistral/Gemma2/Phi3), KV-cache generation.
   - `train.rs` — training loop, loss estimation, text generation (~45K lines of logic).
   - `ops.rs` — linear/RMSNorm/softmax/dropout ops, cross-entropy, gradient clipping.
   - `optimizer.rs` — AdamW (CPU moments and `GpuAdamState` for Metal).
