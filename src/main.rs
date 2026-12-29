@@ -1,6 +1,7 @@
 mod checkpoint;
 mod config;
 mod forward;
+mod hf;
 mod metal;
 mod model;
 mod ops;
@@ -89,6 +90,7 @@ fn main() -> std::io::Result<()> {
     let mut serve_mode:      bool = false;
     let mut serve_addr:      Option<String> = None;
     let mut api_key:         Option<String> = None;
+    let mut hf_model_id:     Option<String> = None;
     let mut train_file:              String = "train.txt".to_string();
     let mut vocab_path:              String = BPE_VOCAB_PATH.to_string();
     let mut checkpoint_prefix_arg:   Option<String> = None;
@@ -175,6 +177,13 @@ fn main() -> std::io::Result<()> {
                     debug!("Parsed --api-key (value omitted for security).");
                 }
             }
+            "--model" => {
+                i += 1;
+                if i < args.len() {
+                    hf_model_id = Some(args[i].clone());
+                    debug!("Parsed --model: {}", hf_model_id.as_ref().unwrap());
+                }
+            }
             "--train-file" => {
                 i += 1;
                 if i < args.len() {
@@ -241,11 +250,14 @@ fn main() -> std::io::Result<()> {
                 println!("  --temperature F         Sampling temperature (default: 0.8, lower=focused)");
                 println!("  --top-k F               Top-k cumulative probability cutoff (default: 0.9)");
                 println!("  --serve [ADDR]          Start HTTP server (default: 0.0.0.0:8080)");
-                println!("  --api-key KEY           API key for server auth\n");
+                println!("  --api-key KEY           API key for server auth");
+                println!("  --model REPO            Load a HuggingFace model repo for --generate");
+                println!("                          (e.g. Qwen/Qwen3-0.6B) — implies no checkpoint\n");
                 println!("EXAMPLES:");
                 println!("  randygpt --bpe --iters 10000");
                 println!("  randygpt --bpe --train-file train_rust.txt --vocab vocab_rust.json --checkpoint checkpoint_rust --iters 5000");
                 println!("  randygpt --bpe --resume --generate \"fn main\"");
+                println!("  randygpt --model Qwen/Qwen3-0.6B --generate \"def fibonacci(n):\"");
                 std::process::exit(0);
             }
             other => {
@@ -263,6 +275,20 @@ fn main() -> std::io::Result<()> {
     let lr     = lr_override.unwrap_or(LEARNING_RATE);
     let min_lr = min_lr_override.unwrap_or(MIN_LEARNING_RATE);
     debug!("Final learning rate: {}, Min learning rate: {}", lr, min_lr);
+
+    // --model is an inference-only mode in this version
+    if hf_model_id.is_some() {
+        if serve_mode {
+            error!("--model with --serve is not supported in this version.");
+            return Err(std::io::Error::new(std::io::ErrorKind::Other,
+                "--model currently only supports --generate"));
+        }
+        if !generate_mode {
+            error!("--model requires --generate in this version.");
+            return Err(std::io::Error::new(std::io::ErrorKind::Other,
+                "--model currently only supports --generate"));
+        }
+    }
 
     // Derive checkpoint prefix: explicit --checkpoint > stem of --train-file > "checkpoint"
     let checkpoint_prefix = checkpoint_prefix_arg.unwrap_or_else(|| {
@@ -294,8 +320,8 @@ fn main() -> std::io::Result<()> {
         }
     }
 
-    // --generate implies --resume if no explicit --resume given
-    if generate_mode && resume_path.is_none() {
+    // --generate implies --resume if no explicit --resume given (skipped for --model)
+    if generate_mode && resume_path.is_none() && hf_model_id.is_none() {
         let best = format!("{}_best.bin", checkpoint_prefix);
         let cur  = format!("{}.bin",      checkpoint_prefix);
         if Path::new(&best).exists() {
@@ -347,13 +373,29 @@ fn main() -> std::io::Result<()> {
                           else if cfg!(feature = "model-xl")   { "XL (~10.8M)"  }
                           else                                 { "XS (~0.86M)"  };
     debug!("Selected model size: {}", model_size_name);
-    println!("=== Enhanced randyGPT ===");
-    println!("Model: {} — {} layers, {} heads, {}-dim", model_size_name, N_LAYER, N_HEAD, N_EMBD);
-    println!("Block size: {}, Vocab size: up to {}", BLOCK_SIZE, MAX_VOCAB);
-    println!();
+    if hf_model_id.is_none() {
+        println!("=== Enhanced randyGPT ===");
+        println!("Model: {} — {} layers, {} heads, {}-dim", model_size_name, N_LAYER, N_HEAD, N_EMBD);
+        println!("Block size: {}, Vocab size: up to {}", BLOCK_SIZE, MAX_VOCAB);
+        println!();
+    }
 
     let mut rng = Rng::new(1337);
     debug!("RNG initialized with seed 1337.");
+
+    // ── HuggingFace model mode (--model <repo>): Hub download + generate ──
+    if let Some(ref repo_id) = hf_model_id {
+        let hf_prompts: Vec<&str> = if generate_prompts.is_empty() {
+            debug!("Using default HuggingFace generation prompt.");
+            vec!["Once upon a time"]
+        } else {
+            debug!("Using custom HuggingFace generation prompts: {:?}", generate_prompts);
+            generate_prompts.iter().map(|s| s.as_str()).collect()
+        };
+        println!("=== HuggingFace Model Mode ===");
+        hf::generate(repo_id, &hf_prompts, gen_max_tokens, gen_temperature, gen_top_k, &mut rng)?;
+        return Ok(());
+    }
 
     // ── Generate-only: skip training data, just load tokenizer ──────
     if generate_mode {

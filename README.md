@@ -14,6 +14,7 @@ A GPT-style language model implemented from scratch in Rust. Training runs on Me
 - **True KV Cache**: Single-token decode — prefill prompt once, O(1) projections per new token
 - **Top-P + Temperature Sampling**: Nucleus sampling for text generation
 - **HTTP Inference Server**: `--serve` flag; no output token cap; returns completion only (prompt stripped)
+- **HuggingFace Model Inference**: `--model <hub-repo>` runs Qwen/Llama/Mistral/Gemma2/Phi3 checkpoints from the Hub (Metal or CPU)
 
 ## Model Presets (select at build time)
 
@@ -99,6 +100,22 @@ curl -s http://localhost:8080/ \
 | `temperature` | 0.7 | Sampling temperature |
 
 If `--api-key` is set, every request must include `Authorization: Bearer <key>`.
+
+### Run a HuggingFace model
+
+Generate with a model downloaded from the HuggingFace Hub — no randyGPT
+checkpoint or vocab needed. The repo's `config.json` architecture is matched
+automatically and weights are fetched from the Hub on first run.
+
+```bash
+./target/release/randygpt --model Qwen/Qwen3-0.6B --generate "def fibonacci(n):"
+```
+
+Supported architectures: Qwen3, Qwen2, Llama (incl. SmolLM2/TinyLlama),
+Mistral, Gemma 2, Phi-3. Inference runs on Metal (bf16) when available, else
+CPU (f32). `--max-tokens`, `--temperature`, and `--top-k` work as with the
+built-in generator. `--model` currently requires `--generate`; it does not
+work with `--serve`.
 
 ### Checkpoint files
 
