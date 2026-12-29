@@ -4,7 +4,6 @@ version = "0.9.3"
 edition = "2021"
 authors = []
 description = ""
-homepage = "https://github.com/MonumentalSystems/RandyGPT"
 repository = "https://github.com/MonumentalSystems/RandyGPT"
 license = ""
 #license-file = ""
